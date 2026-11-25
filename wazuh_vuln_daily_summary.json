@@ -1,0 +1,393 @@
+{
+  "name": "Wazuh Vulnerability Daily Summary",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "d1",
+      "name": "Daily Summary",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "d2",
+      "name": "Manual Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "indexer_url",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "c2",
+              "name": "chat_id",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "c3",
+              "name": "topic_id",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "c4",
+              "name": "summary_window_hours",
+              "value": 24,
+              "type": "number"
+            },
+            {
+              "id": "c5",
+              "name": "summary_max_hosts",
+              "value": 10,
+              "type": "number"
+            },
+            {
+              "id": "c6",
+              "name": "summary_cves_per_host",
+              "value": 3,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "s3",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const c = $input.first().json;\nconst missing = ['indexer_url', 'chat_id'].filter(k => !String(c[k] ?? '').trim());\nif (missing.length) throw new Error('Config belum diisi: ' + missing.join(', '));\nreturn $input.all();"
+      },
+      "id": "n40",
+      "name": "Validate Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const c = $input.first().json;\nconst win = Number(c.summary_window_hours) || 0;\nconst topN = Number(c.summary_cves_per_host) || 3;\nconst filters = [{ terms: { 'vulnerability.severity': ['Critical', 'High', 'critical', 'high'] } }];\nif (win > 0) {\n  // Dokumen tanpa detected_at tidak pernah dikecualikan (fail-safe)\n  filters.push({ bool: { should: [\n    { range: { 'vulnerability.detected_at': { gte: `now-${win}h` } } },\n    { bool: { must_not: [{ exists: { field: 'vulnerability.detected_at' } }] } }\n  ], minimum_should_match: 1 } });\n}\nconst body = {\n  size: 0,\n  query: { bool: { filter: filters } },\n  aggs: { sev: { terms: { field: 'vulnerability.severity', size: 10 }, aggs: {\n    agents: { terms: { field: 'agent.id', size: 1000, order: { cves: 'desc' } }, aggs: {\n      cves: { cardinality: { field: 'vulnerability.id' } },\n      name: { terms: { field: 'agent.name', size: 1 } },\n      top: { terms: { field: 'vulnerability.id', size: topN, order: { max_cvss: 'desc' } },\n             aggs: { max_cvss: { max: { field: 'vulnerability.score.base' } } } }\n    } } } } }\n};\nreturn [{ json: { query_body: JSON.stringify(body) } }];"
+      },
+      "id": "d3",
+      "name": "Build Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.indexer_url }}/wazuh-states-vulnerabilities-*/_search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.query_body }}",
+        "options": {
+          "allowUnauthorizedCerts": true,
+          "timeout": 60000
+        }
+      },
+      "id": "s4",
+      "name": "Query Wazuh Indexer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        80
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst res = $input.first().json;\nif (!res.aggregations) throw new Error('Respons Indexer tidak berisi aggregations; periksa query/index.');\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst code = s => `<code>${esc(s)}</code>`;\nconst cveLink = c => `<a href=\"https://cti.wazuh.com/vulnerabilities/cves/${encodeURIComponent(c)}\">${esc(c)}</a>`;\nconst MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];\nconst P = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'numeric', year: 'numeric',\n  hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());\nconst g = t => P.find(p => p.type === t).value;\nconst stamp = `${Number(g('day'))} ${MONTHS[Number(g('month')) - 1]} ${g('year')} | ${g('hour')}:${g('minute')} WIB`;\n\nconst maxHosts = Number(cfg.summary_max_hosts) || 10;\nconst win = Number(cfg.summary_window_hours) || 0;\nconst data = { critical: new Map(), high: new Map() };\nfor (const b of res.aggregations.sev?.buckets ?? []) {\n  const sev = String(b.key).toLowerCase();\n  if (!data[sev]) continue;\n  for (const a of b.agents?.buckets ?? []) {\n    const h = data[sev].get(a.key) ?? { id: a.key, name: a.name?.buckets?.[0]?.key ?? a.key, count: 0, cves: [] };\n    h.count += a.cves?.value ?? 0;\n    for (const t of a.top?.buckets ?? []) h.cves.push({ id: t.key, cvss: t.max_cvss?.value ?? 0 });\n    data[sev].set(a.key, h);\n  }\n}\nconst rowsOf = sev => [...data[sev].values()].sort((a, b) => b.count - a.count || String(a.name).localeCompare(String(b.name)));\nconst totalOf = rows => rows.reduce((s, h) => s + h.count, 0);\nconst crit = rowsOf('critical'), high = rowsOf('high');\nconst tc = totalOf(crit), th = totalOf(high), total = tc + th;\n\nconst hostBlock = (h, i) => {\n  const seen = new Set();\n  const list = h.cves.sort((a, b) => b.cvss - a.cvss).filter(c => !seen.has(c.id) && seen.add(c.id));\n  const more = h.count - list.length;\n  return [`${i + 1}. ${code(h.name)}`, `Agent ID: ${code(h.id)}`, '',\n    `• Vulnerabilities: ${h.count}`,\n    `• CVE: ${list.map(c => cveLink(c.id)).join(', ')}${more > 0 ? ` +${more} lainnya` : ''}`].join('\\n');\n};\n\nconst header = [\n  '🛡️ <b>WAZUH VULNERABILITY SUMMARY</b>',\n  ...(total > 0 ? ['<b>ACTION REQUIRED</b>'] : []),\n  `📅 ${stamp}`,\n  win > 0 ? `🕒 Periode: ${win} jam terakhir` : '🕒 Seluruh kerentanan yang masih terbuka',\n  '', '📊 <b>Vulnerability Overview</b>',\n  `<b>${tc}</b>`, 'Critical Vulnerabilities',\n  `<b>${th}</b>`, 'High Vulnerabilities',\n  'Total Critical + High', `<b>${total}</b>`,\n  ...(total === 0 ? ['', '✅ Tidak ada kerentanan Critical/High pada periode ini.'] : [])\n].join('\\n');\n\nconst msgs = [];\nlet cur = header;\nconst push = block => {\n  if ((cur + '\\n\\n' + block).length > 3800) { msgs.push(cur); cur = ''; }\n  cur = cur ? cur + '\\n\\n' + block : block;\n};\nfor (const [icon, title, rows] of [['🔴', 'Critical', crit], ['🟠', 'High', high]]) {\n  if (!rows.length) continue;\n  rows.slice(0, maxHosts).forEach((h, i) => push((i === 0 ? `${icon} <b>${title} Vulnerabilities</b>\\n` : '') + hostBlock(h, i)));\n  if (rows.length > maxHosts) push(`+${rows.length - maxHosts} endpoint ${title} lainnya`);\n}\nmsgs.push(cur);\nconst thread = Number(cfg.topic_id) || null;\nreturn msgs.map(text => ({ json: { chat_id: cfg.chat_id, thread_id: thread, text } }));"
+      },
+      "id": "d4",
+      "name": "Build Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "ht1",
+              "leftValue": "={{ String(Boolean($json.thread_id)) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "n31",
+      "name": "Has Topic?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true,
+          "message_thread_id": "={{ $json.thread_id }}"
+        }
+      },
+      "id": "n30",
+      "name": "Send Summary (Topic)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1680,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "s10",
+      "name": "Send Summary",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1680,
+        180
+      ],
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {},
+      "id": "e1",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "",
+        "text": "=⚠️ <b>Workflow error</b>\nWorkflow: {{ $json.workflow.name }}\nNode: {{ $json.execution.lastNodeExecuted }}\nError: {{ String($json.execution.error.message).replace(/&/g,'&amp;').replace(/</g,'&lt;') }}\n<a href=\"{{ $json.execution.url }}\">Buka execution</a>",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "e2",
+      "name": "Notify Admin Error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "content": "**Wazuh Daily Summary**\nJadwal: tiap hari 08:00 WIB (ubah di node Daily Summary; timezone workflow Asia/Jakarta).\n1. Isi Config: indexer_url, chat_id, topic_id (opsional).\n2. Credential: Wazuh Indexer (Basic Auth), Telegram.\n3. Notify Admin Error: chatId; Settings > Error Workflow = workflow ini.\n4. summary_window_hours: 24 = temuan 24 jam terakhir; 0 = semua yang masih terbuka.",
+        "height": 220,
+        "width": 380
+      },
+      "id": "d9",
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        -260
+      ]
+    }
+  ],
+  "connections": {
+    "Daily Summary": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Test": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Validate Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Config": {
+      "main": [
+        [
+          {
+            "node": "Build Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Query": {
+      "main": [
+        [
+          {
+            "node": "Query Wazuh Indexer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Wazuh Indexer": {
+      "main": [
+        [
+          {
+            "node": "Build Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Summary": {
+      "main": [
+        [
+          {
+            "node": "Has Topic?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Topic?": {
+      "main": [
+        [
+          {
+            "node": "Send Summary (Topic)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Notify Admin Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "pinData": {}
+}
