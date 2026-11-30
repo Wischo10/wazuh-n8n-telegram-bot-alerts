@@ -1,0 +1,235 @@
+{
+  "name": "Wazuh MITRE ATT&CK Daily Report → Telegram",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule",
+      "name": "Daily 08:00 WIB",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// === KONFIGURASI LAPORAN ===\nconst PERIOD_HOURS = 24;          // periode laporan\nconst MIN_LEVEL = 3;              // abaikan alert di bawah level ini\nconst HIGH_LEVEL = 10;            // level >= ini dianggap \"perlu investigasi\"\nconst BLOCK_RULE_IDS = ['651'];   // 651 = Host Blocked by firewall-drop Active Response (bawaan Wazuh)\nconst FAILED_RULE_IDS = [];       // isi dengan rule ID kegagalan Active Response milik Anda\n\nconst mitreFilter = { bool: { filter: [\n  { exists: { field: 'rule.mitre.id' } },\n  { range: { 'rule.level': { gte: MIN_LEVEL } } },\n]}};\n\nconst aggs = {\n  mitre: {\n    filter: mitreFilter,\n    aggs: {\n      severity: { range: { field: 'rule.level', keyed: true, ranges: [\n        { key: 'low', to: 7 }, { key: 'medium', from: 7, to: 10 },\n        { key: 'high', from: 10, to: 12 }, { key: 'critical', from: 12 },\n      ]}},\n      agents:     { cardinality: { field: 'agent.id' } },\n      ips:        { cardinality: { field: 'data.srcip' } },\n      tactics:    { cardinality: { field: 'rule.mitre.tactic' } },\n      techniques: { cardinality: { field: 'rule.mitre.id' } },\n      by_tactic: { terms: { field: 'rule.mitre.tactic', size: 6 }, aggs: {\n        max_level: { max: { field: 'rule.level' } },\n        techniques: { terms: { field: 'rule.mitre.id', size: 3 }, aggs: {\n          max_level: { max: { field: 'rule.level' } },\n          names: { terms: { field: 'rule.mitre.technique', size: 1 } },\n        }},\n      }},\n      top_agents: { terms: { field: 'agent.id', size: 3 }, aggs: {\n        max_level: { max: { field: 'rule.level' } },\n        info: { top_hits: { size: 1, _source: ['agent.name', 'agent.ip'] } },\n      }},\n      top_ips: { terms: { field: 'data.srcip', size: 3 } },\n      hi: { filter: { range: { 'rule.level': { gte: HIGH_LEVEL } } }, aggs: {\n        ips: { terms: { field: 'data.srcip', size: 1000 } },\n      }},\n    },\n  },\n  ar_block: { filter: { terms: { 'rule.id': BLOCK_RULE_IDS } }, aggs: {\n    ips: { terms: { field: 'data.srcip', size: 1000 } },\n  }},\n};\nif (FAILED_RULE_IDS.length) aggs.ar_failed = { filter: { terms: { 'rule.id': FAILED_RULE_IDS } } };\n\nreturn [{ json: {\n  periodHours: PERIOD_HOURS,\n  queryBody: {\n    size: 0,\n    track_total_hits: false,\n    query: { range: { '@timestamp': { gte: `now-${PERIOD_HOURS}h`, lte: 'now' } } },\n    aggs,\n  },\n}}];\n"
+      },
+      "id": "build-query",
+      "name": "Build Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://GANTI_HOST_INDEXER:9200/wazuh-alerts-*/_search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.queryBody) }}",
+        "options": {
+          "allowUnauthorizedCerts": true,
+          "timeout": 30000
+        }
+      },
+      "id": "query-indexer",
+      "name": "Query Wazuh Indexer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "REPLACE_ME",
+          "name": "Wazuh Indexer (read-only)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// === REFERENSI MITRE (ubah/tambah sesuai kebutuhan) ===\nconst TACTIC_IDS = {\n  'Reconnaissance': 'TA0043', 'Resource Development': 'TA0042', 'Initial Access': 'TA0001',\n  'Execution': 'TA0002', 'Persistence': 'TA0003', 'Privilege Escalation': 'TA0004',\n  'Defense Evasion': 'TA0005', 'Credential Access': 'TA0006', 'Discovery': 'TA0007',\n  'Lateral Movement': 'TA0008', 'Collection': 'TA0009', 'Command and Control': 'TA0011',\n  'Exfiltration': 'TA0010', 'Impact': 'TA0040',\n};\nconst TECH_NAMES = {\n  T1003: 'OS Credential Dumping', T1018: 'Remote System Discovery', T1021: 'Remote Services',\n  T1027: 'Obfuscated Files or Information', T1036: 'Masquerading', T1046: 'Network Service Discovery',\n  T1053: 'Scheduled Task/Job', T1055: 'Process Injection', T1059: 'Command and Scripting Interpreter',\n  T1068: 'Exploitation for Privilege Escalation', T1069: 'Permission Groups Discovery',\n  T1070: 'Indicator Removal', T1071: 'Application Layer Protocol', T1078: 'Valid Accounts',\n  T1082: 'System Information Discovery', T1083: 'File and Directory Discovery', T1087: 'Account Discovery',\n  T1098: 'Account Manipulation', T1105: 'Ingress Tool Transfer', T1110: 'Brute Force',\n  T1112: 'Modify Registry', T1133: 'External Remote Services', T1136: 'Create Account',\n  T1189: 'Drive-by Compromise', T1190: 'Exploit Public-Facing Application',\n  T1203: 'Exploitation for Client Execution', T1204: 'User Execution',\n  T1485: 'Data Destruction', T1486: 'Data Encrypted for Impact', T1491: 'Defacement',\n  T1496: 'Resource Hijacking', T1498: 'Network Denial of Service', T1499: 'Endpoint Denial of Service',\n  T1505: 'Server Software Component', T1543: 'Create or Modify System Process',\n  T1547: 'Boot or Logon Autostart Execution', T1548: 'Abuse Elevation Control Mechanism',\n  T1552: 'Unsecured Credentials', T1562: 'Impair Defenses', T1566: 'Phishing', T1595: 'Active Scanning',\n};\nconst SUB_NAMES = {\n  'T1110.001': 'Password Guessing', 'T1110.002': 'Password Cracking',\n  'T1110.003': 'Password Spraying', 'T1110.004': 'Credential Stuffing',\n  'T1059.001': 'PowerShell', 'T1059.003': 'Windows Command Shell', 'T1059.004': 'Unix Shell',\n  'T1059.006': 'Python', 'T1021.001': 'Remote Desktop Protocol', 'T1021.004': 'SSH',\n  'T1078.001': 'Default Accounts', 'T1078.002': 'Domain Accounts', 'T1078.003': 'Local Accounts',\n};\nconst MONTHS = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];\nconst TG_LIMIT = 4000;\n\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst sevOf = l => l >= 12 ? 'Critical' : l >= 10 ? 'High' : l >= 7 ? 'Medium' : 'Low';\nconst pad = n => String(n).padStart(2, '0');\n\nconst meta = $('Build Query').first().json;\nconst agg = $input.first().json?.aggregations;\nif (!agg?.mitre) throw new Error('Respons Indexer tidak berisi aggregations: ' + JSON.stringify($input.first().json).slice(0, 300));\nconst m = agg.mitre;\n\n// --- waktu & Report ID (WIB = UTC+7) ---\nconst wib = new Date(Date.now() + 7 * 3600 * 1000);\nconst dateStr = `${wib.getUTCDate()} ${MONTHS[wib.getUTCMonth()]} ${wib.getUTCFullYear()} | ${pad(wib.getUTCHours())}:${pad(wib.getUTCMinutes())} WIB`;\nconst ymd = `${wib.getUTCFullYear()}${pad(wib.getUTCMonth() + 1)}${pad(wib.getUTCDate())}`;\nconst store = $getWorkflowStaticData('global');\nconst seq = store.reportSeq?.date === ymd ? store.reportSeq.n + 1 : 1;\nstore.reportSeq = { date: ymd, n: seq };\nconst reportId = `MITRE-${ymd}-${String(seq).padStart(3, '0')}`;\n\n// --- angka ringkasan ---\nconst c = k => m.severity.buckets[k]?.doc_count ?? 0;\nconst crit = c('critical'), high = c('high'), med = c('medium'), low = c('low');\nconst total = m.doc_count;\nconst blocked = agg.ar_block?.doc_count ?? 0;\nconst failed = agg.ar_failed?.doc_count ?? 0;\nconst blockedIps = new Set((agg.ar_block?.ips?.buckets ?? []).map(b => String(b.key)));\nconst investigation = m.hi?.doc_count ?? 0;\nconst noAuto = (m.hi?.ips?.buckets ?? []).filter(b => !blockedIps.has(String(b.key))).length;\n\nconst priority = (crit + high) > 0 ? 'HIGH PRIORITY' : med > 0 ? 'MEDIUM PRIORITY' : 'LOW PRIORITY';\nconst header = [\n  '🎯 <b>MITRE ATT&amp;CK SUMMARY</b>',\n  `<b>${priority}</b>`,\n  'WAZUH SECURITY MONITORING',\n  `📅 ${dateStr}`,\n  `🕒 Reporting Period: Last ${meta.periodHours} Hours`,\n  `🆔 Report ID: <code>${reportId}</code>`,\n].join('\\n');\n\nlet message;\nif (total === 0) {\n  message = header + '\\n\\n✅ Tidak ada alert ber-MITRE ATT&amp;CK pada periode ini.';\n} else {\n  const overview = [\n    '📊 <b>THREAT OVERVIEW</b>',\n    `🔴 Critical: ${crit}`, `🟠 High: ${high}`, `🟡 Medium: ${med}`, `🔵 Low: ${low}`,\n    `<b>Total Alerts: ${total}</b>`,\n    '',\n    `• Affected Agents: ${m.agents.value}`,\n    `• Unique Source IPs: ${m.ips.value}`,\n    `• MITRE Tactics: ${m.tactics.value}`,\n    `• MITRE Techniques: ${m.techniques.value}`,\n  ].join('\\n');\n\n  const tacticBlock = (b, i) => {\n    const tName = String(b.key);\n    const t = b.techniques?.buckets?.[0];\n    const L = [`<b>${i}. ${esc(tName)}</b>`, `• Tactic ID: <code>${esc(TACTIC_IDS[tName] ?? '—')}</code>`];\n    if (t) {\n      const id = String(t.key);\n      const alt = t.names?.buckets?.[0]?.key ?? '';\n      if (id.includes('.')) {\n        const parent = id.split('.')[0];\n        L.push(`• Technique: ${esc(TECH_NAMES[parent] ?? '—')}`, `• Technique ID: <code>${esc(parent)}</code>`,\n               `• Sub-technique: ${esc(SUB_NAMES[id] ?? (alt || '—'))}`, `• ID: <code>${esc(id)}</code>`);\n      } else {\n        L.push(`• Technique: ${esc(TECH_NAMES[id] ?? (alt || '—'))}`, `• Technique ID: <code>${esc(id)}</code>`);\n      }\n      L.push(`• Events: ${t.doc_count}`, `• Severity: ${sevOf(t.max_level?.value ?? 0)}`);\n    } else {\n      L.push(`• Events: ${b.doc_count}`, `• Severity: ${sevOf(b.max_level?.value ?? 0)}`);\n    }\n    return L.join('\\n');\n  };\n\n  const endpointBlock = (b, i) => {\n    const a = b.info?.hits?.hits?.[0]?._source?.agent ?? {};\n    const ip = Array.isArray(a.ip) ? a.ip[0] : a.ip;\n    return [`<b>${i}. ${esc(a.name ?? 'unknown')}</b>`, `• Agent ID: <code>${esc(b.key)}</code>`,\n            `• IP: ${esc(ip ?? '—')}`, `• Alerts: ${b.doc_count}`,\n            `• Highest Severity: ${sevOf(b.max_level?.value ?? 0)}`].join('\\n');\n  };\n\n  const response = [\n    '🛡️ <b>RESPONSE SUMMARY</b>',\n    `• Active Response Executed: ${blocked + failed}`,\n    `• Successfully Blocked: ${blocked}`,\n    `• Failed Response: ${failed}`,\n    `• Investigation Required: ${investigation}`,\n    `• No Automated Response: ${noAuto}`,\n  ].join('\\n');\n\n  const footer = crit > 0\n    ? `🚨 <b>SOC ACTION REQUIRED</b>\\nTindak lanjuti ${crit} alert critical dan ${high} alert high.`\n    : high > 0 ? `⚠️ <b>SOC ACTION REQUIRED</b>\\nReview ${high} alert high.`\n    : '✅ <b>NO IMMEDIATE ACTION REQUIRED</b>';\n\n  const render = (nT, nE, nS) => {\n    const tactics = m.by_tactic.buckets.slice(0, nT).map((b, i) => tacticBlock(b, i + 1)).join('\\n\\n');\n    const endpoints = m.top_agents.buckets.slice(0, nE).map((b, i) => endpointBlock(b, i + 1)).join('\\n\\n');\n    const sources = m.top_ips.buckets.slice(0, nS).map((b, i) => `${i + 1}. <code>${esc(b.key)}</code> — ${b.doc_count} Events`).join('\\n');\n    return [header, overview,\n      `🎯 <b>MITRE ATT&amp;CK ANALYSIS</b>\\n\\n${tactics}`,\n      `🖥️ <b>AFFECTED ENDPOINTS</b>\\n\\n${endpoints}`,\n      `🌐 <b>TOP ATTACK SOURCES</b>\\n${sources}`,\n      response, footer].join('\\n\\n');\n  };\n\n  // guard batas 4096 karakter Telegram: kurangi detail bertahap\n  for (const [nT, nE, nS] of [[4,3,3],[3,3,3],[3,2,3],[2,2,3],[2,2,2],[1,1,1]]) {\n    message = render(nT, nE, nS);\n    if (message.length <= TG_LIMIT) break;\n  }\n  if (message.length > TG_LIMIT) message = message.slice(0, TG_LIMIT - 20) + '\\n…(dipotong)';\n}\n\nreturn [{ json: { message, reportId, stats: { total, crit, high, med, low, blocked, failed, investigation, noAuto } } }];\n"
+      },
+      "id": "build-report",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "REPLACE_CHAT_ID_GROUP",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "message_thread_id": "REPLACE_TOPIC_ID_MITRE_REPORT"
+        }
+      },
+      "id": "telegram-report",
+      "name": "Telegram Report",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram Bot SOC"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Cegah spam error: maksimal 1 notifikasi error per 15 menit\nconst store = $getWorkflowStaticData('global');\nconst now = Date.now();\nconst COOLDOWN_MS = 15 * 60 * 1000;\nif (store.lastErrorNotify && now - store.lastErrorNotify < COOLDOWN_MS) return [];\nstore.lastErrorNotify = now;\nreturn $input.all();\n"
+      },
+      "id": "throttle-error",
+      "name": "Throttle Error Notif",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "REPLACE_CHAT_ID_GROUP",
+        "text": "=⚠️ n8n workflow error\nWorkflow: {{ $json.workflow.name }}\nNode: {{ $json.execution.lastNodeExecuted }}\nError: {{ $json.execution.error.message }}\nExecution: {{ $json.execution.url }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "message_thread_id": "REPLACE_TOPIC_ID_ERROR"
+        }
+      },
+      "id": "telegram-error",
+      "name": "Telegram Error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram Bot SOC"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily 08:00 WIB": {
+      "main": [
+        [
+          {
+            "node": "Build Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Query": {
+      "main": [
+        [
+          {
+            "node": "Query Wazuh Indexer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Wazuh Indexer": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Telegram Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Throttle Error Notif",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Throttle Error Notif": {
+      "main": [
+        [
+          {
+            "node": "Telegram Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "active": false
+}
