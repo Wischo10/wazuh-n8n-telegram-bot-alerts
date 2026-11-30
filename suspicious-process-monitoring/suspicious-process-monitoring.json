@@ -1,0 +1,391 @@
+{
+  "name": "12 - Suspicious Process (Wazuh→Telegram)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 12 · Suspicious Process\n**ENV:** TELEGRAM_CHAT_ID, TOPIC_ID_SUSPICIOUS_PROCESS (fallback: TELEGRAM_TOPIC_ID), WAZUH_INDEXER_URL\n**Credential:** Wazuh Indexer (HTTP Basic), Telegram API\n**Parameter:** node `Config`\nAktifkan sebagai Production. Settings → Error Workflow → pilih workflow ini sendiri.",
+        "height": 260,
+        "width": 420,
+        "color": 4
+      },
+      "id": "6c0b0acb-68ce-4e0c-a747-bb900610acb0",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -220,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 60
+            }
+          ]
+        }
+      },
+      "id": "6ce7545c-9d19-4dd5-a50d-1f88c99ee1d5",
+      "name": "Poll",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 12 Suspicious Process\n// Semua nilai = PARAMETER yang bisa diatur (bukan data dari Wazuh). Edit sesuai kebutuhan.\nreturn [{ json: {\n  \"indexPattern\": \"wazuh-alerts-*\",\n  \"timestampField\": \"timestamp\",\n  \"timezone\": \"UTC\",\n  \"pageSize\": 1000,\n  \"overlapSeconds\": 60,\n  \"firstRunLookbackMinutes\": 5,\n  \"lockTtlSeconds\": 300,\n  \"sendIntervalSeconds\": 3,\n  \"minLevel\": 5,\n  \"maxLevel\": null,\n  \"alwaysIncludeGroups\": [],\n  \"severity\": {\n    \"critical\": 15,\n    \"high\": 12,\n    \"medium\": 7\n  },\n  \"dedupSeconds\": 300,\n  \"noDedupAtOrAbove\": 15,\n  \"dedupBy\": \"rule\",\n  \"escalation\": {\n    \"minLevel\": 15,\n    \"mention\": \"\"\n  },\n  \"ioc\": {\n    \"ips\": [],\n    \"domains\": [],\n    \"hashes\": []\n  },\n  \"fullLogMaxChars\": 600,\n  \"categoryOrder\": [\n    \"active_response\",\n    \"brute_force\",\n    \"privilege_escalation\",\n    \"malware\",\n    \"web_attack\",\n    \"fim\",\n    \"ssh_auth\",\n    \"suspicious_process\"\n  ],\n  \"categories\": {\n    \"active_response\": {\n      \"label\": \"Active Response\",\n      \"anyGroups\": [\n        \"active_response\"\n      ]\n    },\n    \"brute_force\": {\n      \"label\": \"Brute Force\",\n      \"anyGroups\": [\n        \"authentication_failures\"\n      ],\n      \"mitreIdPrefix\": [\n        \"T1110\"\n      ]\n    },\n    \"privilege_escalation\": {\n      \"label\": \"Privilege Escalation\",\n      \"anyGroups\": [\n        \"sudo\"\n      ],\n      \"mitreTactics\": [\n        \"Privilege Escalation\"\n      ]\n    },\n    \"malware\": {\n      \"label\": \"Malware\",\n      \"anyGroups\": [\n        \"virustotal\",\n        \"malware\",\n        \"rootcheck\",\n        \"clamd\",\n        \"yara\"\n      ],\n      \"descRegex\": \"malware|trojan|virus|rootkit|backdoor|ransomware\"\n    },\n    \"web_attack\": {\n      \"label\": \"Web Attack\",\n      \"allOf\": [\n        [\n          \"web\",\n          \"accesslog\",\n          \"apache\",\n          \"nginx\",\n          \"modsecurity\"\n        ],\n        [\n          \"attack\",\n          \"sql_injection\",\n          \"xss\",\n          \"web_scan\"\n        ]\n      ],\n      \"descRegex\": \"sql injection|xss|cross.?site scripting|path traversal|directory traversal|shellshock|command injection|file inclusion\"\n    },\n    \"fim\": {\n      \"label\": \"File Integrity\",\n      \"anyGroups\": [\n        \"syscheck\"\n      ]\n    },\n    \"ssh_auth\": {\n      \"label\": \"SSH Authentication\",\n      \"anyGroups\": [\n        \"sshd\"\n      ]\n    },\n    \"suspicious_process\": {\n      \"label\": \"Suspicious Process\",\n      \"anyGroups\": [\n        \"audit_command\",\n        \"sysmon_event1\"\n      ]\n    },\n    \"general\": {\n      \"label\": \"Security Alert\"\n    },\n    \"correlation\": {\n      \"label\": \"Multi-Event Correlation\"\n    }\n  },\n  \"onlyTags\": [\n    \"suspicious_process\"\n  ],\n  \"requireSubtype\": false,\n  \"onlySubtypes\": [],\n  \"excludeSubtypes\": [],\n  \"requireIoc\": false,\n  \"requirePublicIp\": false,\n  \"requireMitre\": false,\n  \"pathRegex\": \"\",\n  \"serverShould\": [\n    {\n      \"terms\": {\n        \"rule.groups\": [\n          \"audit_command\",\n          \"sysmon_event1\"\n        ]\n      }\n    }\n  ],\n  \"iocMode\": false,\n  \"alwaysEscalate\": false,\n  \"mitreLinks\": false,\n  \"abuse\": false,\n  \"minAbuseScore\": 0,\n  \"primaryTag\": \"suspicious_process\",\n  \"title\": \"Suspicious Process\",\n  \"emoji\": \"⚙️\",\n  \"topicEnv\": \"TOPIC_ID_SUSPICIOUS_PROCESS\"\n} }];\n"
+      },
+      "id": "91087e98-b2bf-4041-a638-fbc5e6f26796",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst sd = $getWorkflowStaticData('global');\nconst now = Date.now();\n\n// Server-side filter tambahan (OR di antara klausa)\nlet serverShould = cfg.serverShould || [];\n\n// Mode IOC: klausa dibangun dari daftar IOC lokal. Daftar kosong = tidak ada yang dikerjakan.\nif (cfg.iocMode) {\n  const I = cfg.ioc || {}, s = [];\n  if ((I.ips || []).length) s.push({ terms: { 'data.srcip': I.ips } }, { terms: { 'data.dstip': I.ips } });\n  if ((I.hashes || []).length) {\n    const h = I.hashes.map(x => String(x).toLowerCase());\n    for (const f of ['syscheck.md5_after', 'syscheck.sha1_after', 'syscheck.sha256_after']) s.push({ terms: { [f]: h } });\n  }\n  for (const dom of (I.domains || [])) s.push({ wildcard: { 'data.url': { value: `*${dom}*`, case_insensitive: true } } });\n  if (!s.length) return [];\n  serverShould = s;\n}\n\n// Lock: cegah eksekusi tumpang tindih (TTL otomatis jika eksekusi crash)\nif (sd.lock && now - sd.lock.at < cfg.lockTtlSeconds * 1000) return [];\nsd.lock = { at: now };\n\nconst from = sd.checkpoint\n  ? new Date(Date.parse(sd.checkpoint) - cfg.overlapSeconds * 1000).toISOString()\n  : new Date(now - cfg.firstRunLookbackMinutes * 60000).toISOString();\n\nconst levelRange = { gte: cfg.minLevel };\nif (cfg.maxLevel !== null && cfg.maxLevel !== undefined) levelRange.lte = cfg.maxLevel;\nconst levelClause = { range: { 'rule.level': levelRange } };\nconst bypass = (cfg.alwaysIncludeGroups || []).map(set => ({ bool: { filter: set.map(g => ({ term: { 'rule.groups': g } })) } }));\n\nconst filter = [{ range: { [cfg.timestampField]: { gte: from } } }];\nfilter.push(bypass.length ? { bool: { should: [levelClause, ...bypass], minimum_should_match: 1 } } : levelClause);\nif (serverShould.length) filter.push({ bool: { should: serverShould, minimum_should_match: 1 } });\n\nconst body = {\n  size: cfg.pageSize,\n  sort: [{ [cfg.timestampField]: { order: 'asc' } }],\n  _source: ['id','timestamp','rule','agent','manager','data','syscheck','full_log','location','decoder'],\n  query: { bool: { filter } }\n};\nconst base = String($env.WAZUH_INDEXER_URL).replace(/\\/+$/, '');\nreturn [{ json: { url: `${base}/${cfg.indexPattern}/_search`, body } }];\n"
+      },
+      "id": "8c50d4b3-b0fa-4114-9f34-0644737693d9",
+      "name": "Build Query + Lock",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 30000,
+          "allowUnauthorizedCerts": false
+        }
+      },
+      "id": "ecc4bd4d-8463-4859-b4ff-d2f6a388e128",
+      "name": "Query Wazuh Indexer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        920,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "REPLACE_ME",
+          "name": "Wazuh Indexer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst sd = $getWorkflowStaticData('global');\nconst now = Date.now();\nsd.processed ||= {}; sd.dedup ||= {};\n\nconst normTs = t => String(t || '').replace(/([+-]\\d{2})(\\d{2})$/, '$1:$2');\nconst toMs = t => { const m = Date.parse(normTs(t)); return Number.isNaN(m) ? null : m; };\nconst arr = v => Array.isArray(v) ? v : (v == null ? [] : [v]);\n\nfor (const [k, t] of Object.entries(sd.processed)) if (now - t > 15 * 60000) delete sd.processed[k];\nconst keep = Math.max(3600, cfg.dedupSeconds * 2) * 1000;\nfor (const [k, e] of Object.entries(sd.dedup)) if (now - e.first > keep) delete sd.dedup[k];\n\nconst isPublicIPv4 = ip => {\n  const m = /^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$/.exec(ip || '');\n  if (!m) return false;\n  const [a, b] = [+m[1], +m[2]];\n  if ([a, b, +m[3], +m[4]].some(n => n > 255)) return false;\n  if (a === 10 || a === 127 || a === 0 || a >= 224) return false;\n  if (a === 172 && b >= 16 && b <= 31) return false;\n  if (a === 192 && b === 168) return false;\n  if (a === 169 && b === 254) return false;\n  if (a === 100 && b >= 64 && b <= 127) return false;\n  return true;\n};\n\nconst hits = $input.first().json?.hits?.hits ?? [];\nconst out = [];\nlet lastTs = null;\n\nfor (const h of hits) {\n  const s = h._source || {};\n  const tsMs = toMs(s[cfg.timestampField] ?? s.timestamp);\n  if (tsMs && (!lastTs || tsMs > lastTs)) lastTs = tsMs;\n  if (sd.processed[h._id]) continue;\n  sd.processed[h._id] = now;\n\n  const rule = s.rule || {}, agent = s.agent || {}, sc = s.syscheck || {};\n  const d = (s.data && typeof s.data === 'object') ? s.data : {};\n  const level = Number(rule.level);\n  if (Number.isNaN(level)) continue;\n  const groups = arr(rule.groups).map(String);\n  const gl = groups.map(g => g.toLowerCase());\n  const mitre = rule.mitre || {};\n  const mIds = arr(mitre.id).map(String), mTac = arr(mitre.tactic).map(String), mTech = arr(mitre.technique).map(String);\n  const desc = String(rule.description || '');\n\n  // Filter level (cermin query server)\n  const inRange = level >= cfg.minLevel && (cfg.maxLevel == null || level <= cfg.maxLevel);\n  const bypass = (cfg.alwaysIncludeGroups || []).some(set => set.every(g => gl.includes(g.toLowerCase())));\n  if (!inRange && !bypass) continue;\n\n  // Klasifikasi\n  const anyIn = list => (list || []).some(g => gl.includes(String(g).toLowerCase()));\n  const matched = [];\n  for (const key of cfg.categoryOrder) {\n    const c = cfg.categories[key]; if (!c) continue;\n    const ok =\n      (c.anyGroups && anyIn(c.anyGroups)) ||\n      (c.allOf && c.allOf.length && c.allOf.every(anyIn)) ||\n      (c.mitreIdPrefix && mIds.some(id => c.mitreIdPrefix.some(p => id.toUpperCase().startsWith(p.toUpperCase())))) ||\n      (c.mitreTactics && mTac.some(t => c.mitreTactics.map(x => x.toLowerCase()).includes(t.toLowerCase()))) ||\n      (c.descRegex && new RegExp(c.descRegex, 'i').test(desc));\n    if (ok) matched.push(key);\n  }\n  const category = matched[0] || 'general';\n\n  let subtype = null;\n  if (matched.includes('ssh_auth')) {\n    if (gl.includes('authentication_success') || /accepted|success/i.test(desc)) subtype = 'success';\n    else if (gl.includes('authentication_failed') || gl.includes('authentication_failures') || /fail|invalid|refused|denied/i.test(desc)) subtype = 'failed';\n  }\n  if (matched.includes('active_response')) {\n    if (/unblock|unban|removed|deleted/i.test(desc)) subtype = 'unblocked';\n    else if (/block|ban|added|drop/i.test(desc)) subtype = 'blocked';\n  }\n\n  const srcip = d.srcip || d.src_ip || null;\n  const dstip = d.dstip || d.dst_ip || null;\n  const pubIp = isPublicIPv4(srcip) ? srcip : null;\n\n  // IOC lokal\n  const iocHits = [];\n  const I = cfg.ioc || {};\n  for (const ip of [srcip, dstip].filter(Boolean)) if ((I.ips || []).includes(ip)) iocHits.push(`IP ${ip}`);\n  const hostM = /^(?:[a-z]+:\\/\\/)?([^\\/:?#]+)/i.exec(String(d.url || ''));\n  if (hostM) { const host = hostM[1].toLowerCase(); for (const dom of (I.domains || [])) if (host === dom.toLowerCase() || host.endsWith('.' + dom.toLowerCase())) iocHits.push(`Domain ${host}`); }\n  const hashes = [sc.md5_after, sc.sha1_after, sc.sha256_after, d.virustotal?.source?.md5, d.virustotal?.source?.sha1].filter(Boolean).map(x => String(x).toLowerCase());\n  for (const hsh of hashes) if ((I.hashes || []).map(x => String(x).toLowerCase()).includes(hsh)) iocHits.push(`Hash ${hsh}`);\n\n  // Filter spesifik workflow\n  if (cfg.onlyTags?.length && !matched.some(t => cfg.onlyTags.includes(t))) continue;\n  if (cfg.requireSubtype && !subtype) continue;\n  if (cfg.onlySubtypes?.length && !cfg.onlySubtypes.includes(subtype)) continue;\n  if (cfg.excludeSubtypes?.length && cfg.excludeSubtypes.includes(subtype)) continue;\n  if (cfg.requireIoc && !iocHits.length) continue;\n  if (cfg.requirePublicIp && !pubIp) continue;\n  if (cfg.requireMitre && !mIds.length) continue;\n  if (cfg.pathRegex && !(sc.path && new RegExp(cfg.pathRegex, 'i').test(sc.path))) continue;\n\n  // Dedup\n  const key = cfg.dedupBy === 'srcip' ? `ip|${srcip}` : [rule.id, agent.id, srcip || '', sc.path || ''].join('|');\n  const noDedup = level >= cfg.noDedupAtOrAbove || iocHits.length > 0;\n  const e = sd.dedup[key];\n  if (!noDedup && e && now - e.first < cfg.dedupSeconds * 1000) { e.suppressed++; continue; }\n  const suppressedPrev = e ? e.suppressed : 0;\n  sd.dedup[key] = { first: now, suppressed: 0 };\n\n  const sev = level >= cfg.severity.critical ? 'CRITICAL' : level >= cfg.severity.high ? 'HIGH' : level >= cfg.severity.medium ? 'MEDIUM' : 'LOW';\n  out.push({\n    kind: 'alert', id: s.id || h._id, ts: s[cfg.timestampField] ?? s.timestamp,\n    level, severity: sev, ruleId: rule.id, desc, groups, firedtimes: rule.firedtimes,\n    mitre: { ids: mIds, tactics: mTac, techniques: mTech },\n    agent: { id: agent.id, name: agent.name, ip: agent.ip }, manager: s.manager?.name,\n    srcip, dstip, srcuser: d.srcuser, dstuser: d.dstuser, url: d.url, protocol: d.protocol,\n    command: d.command, auditExe: d.audit?.exe, auditCmd: d.audit?.command,\n    syscheck: { path: sc.path, event: sc.event, changed: arr(sc.changed_attributes), md5: sc.md5_after, sha256: sc.sha256_after },\n    vt: d.virustotal ? { positives: d.virustotal.positives, total: d.virustotal.total, malicious: d.virustotal.malicious, permalink: d.virustotal.permalink } : null,\n    fullLog: s.full_log, location: s.location, decoder: s.decoder?.name,\n    category, tags: matched, subtype, iocHits, suppressedPrev, dedupSeconds: cfg.dedupSeconds,\n    escalate: !!cfg.alwaysEscalate || level >= cfg.escalation.minLevel || iocHits.length > 0,\n    pubIp, needsEnrich: !!pubIp\n  });\n}\n\nif (lastTs) sd.checkpoint = new Date(lastTs).toISOString();\nif (out.length === 0) { delete sd.lock; return []; }\nreturn out.map(a => ({ json: { a } }));\n"
+      },
+      "id": "33be76a0-5abe-4670-9532-b393248617ae",
+      "name": "Process Alerts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1140,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst sd = $getWorkflowStaticData('global');\nconst src = $('Process Alerts').all();\nconst inp = $input.all();\nconst tz = cfg.timezone || 'UTC';\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst has = v => v !== undefined && v !== null && String(v).trim() !== '' && !(Array.isArray(v) && !v.length);\nconst L = (label, v) => has(v) ? `<b>${label}:</b> ${esc(Array.isArray(v) ? v.join(', ') : v)}` : null;\nconst fmtTime = t => {\n  const ms = Date.parse(String(t || '').replace(/([+-]\\d{2})(\\d{2})$/, '$1:$2'));\n  if (Number.isNaN(ms)) return String(t || '');\n  return new Date(ms).toLocaleString('sv-SE', { timeZone: tz }) + ' ' + tz;\n};\nconst mitreUrl = id => 'https://attack.mitre.org/techniques/' + String(id).replace('.', '/') + '/';\nconst SEV = { CRITICAL: '🔴', HIGH: '🟠', MEDIUM: '🟡', LOW: '🔵' };\nconst chatId = $env.TELEGRAM_CHAT_ID;\nconst topicRaw = $env[cfg.topicEnv] || $env.TELEGRAM_TOPIC_ID;\nconst topic = Number(topicRaw);\n\nconst build = (a, enr, logMax) => {\n  const sub = a.subtype ? ` (${a.subtype})` : '';\n  const lines = [];\n  lines.push(`${SEV[a.severity]} <b>${a.severity}</b> · ${cfg.emoji} ${esc(cfg.title)}${esc(sub)}`);\n  lines.push(`<b>${esc(a.desc)}</b>`);\n  lines.push('');\n  lines.push(L('Rule', `${a.ruleId} · level ${a.level}`));\n  lines.push(L('Agent', [a.agent.name, a.agent.id ? `(ID ${a.agent.id})` : '', a.agent.ip || ''].filter(Boolean).join(' ')));\n  lines.push(L('Waktu', fmtTime(a.ts)));\n  lines.push(L('Source IP', a.srcip));\n  lines.push(L('Dest IP', a.dstip));\n  lines.push(L('Src User', a.srcuser));\n  lines.push(L('Dst User', a.dstuser));\n  lines.push(L('URL', a.url));\n  lines.push(L('Protocol', a.protocol));\n  lines.push(L('Command', a.command));\n  lines.push(L('Exe', a.auditExe));\n  lines.push(L('Audit Cmd', a.auditCmd));\n  lines.push(L('File', a.syscheck.path));\n  lines.push(L('FIM Event', a.syscheck.event));\n  lines.push(L('Changed', a.syscheck.changed));\n  lines.push(L('MD5', a.syscheck.md5));\n  lines.push(L('SHA256', a.syscheck.sha256));\n  if (a.mitre.ids.length) {\n    lines.push(L('MITRE', [a.mitre.ids.join(', '), a.mitre.tactics.join(', '), a.mitre.techniques.join(', ')].filter(Boolean).join(' | ')));\n    if (cfg.mitreLinks) lines.push('<b>MITRE Ref:</b> ' + a.mitre.ids.map(id => `<a href=\"${mitreUrl(id)}\">${esc(id)}</a>`).join(', '));\n  }\n  lines.push(L('Groups', a.groups));\n  if (a.tags.length > 1 || (a.tags.length === 1 && a.tags[0] !== cfg.primaryTag)) lines.push(L('Kategori terkait', a.tags));\n  if (a.vt) lines.push(L('VirusTotal', [has(a.vt.positives) ? `${a.vt.positives}/${a.vt.total ?? '?'} positives` : null, has(a.vt.malicious) ? `malicious=${a.vt.malicious}` : null, a.vt.permalink].filter(Boolean).join(' · ')));\n  if (cfg.abuse) {\n    const ab = enr?.data;\n    if (ab && ab.abuseConfidenceScore !== undefined) lines.push(L('AbuseIPDB', `score ${ab.abuseConfidenceScore}% · reports ${ab.totalReports ?? '?'} · ${ab.countryCode ?? '?'} · ${ab.isp ?? '?'} · usage ${ab.usageType ?? '?'}`));\n    else lines.push('<b>AbuseIPDB:</b> data tidak tersedia');\n  }\n  if (a.iocHits.length) lines.push(`⚠️ <b>IOC MATCH:</b> ${esc(a.iocHits.join(', '))}`);\n  if (a.suppressedPrev > 0) lines.push(`ℹ️ ${a.suppressedPrev} alert serupa diringkas (dedup ${Math.round(a.dedupSeconds / 60)} menit)`);\n  if (a.escalate) lines.push(`🚨 <b>ESCALATE</b> ${esc(cfg.escalation.mention || '')}`.trim());\n  if (has(a.fullLog) && logMax > 0) lines.push(`<pre>${esc(String(a.fullLog).slice(0, logMax))}</pre>`);\n  lines.push(`<code>${esc(a.id)}</code>`);\n  return lines.filter(x => x !== null).join('\\n');\n};\n\nconst res = [];\nsrc.forEach((s, i) => {\n  const a = s.json.a;\n  const enr = inp[i]?.json;\n  if (cfg.abuse && cfg.minAbuseScore > 0) {\n    const sc = enr?.data?.abuseConfidenceScore;\n    if (sc !== undefined && sc < cfg.minAbuseScore) return;\n  }\n  let max = cfg.fullLogMaxChars, text = build(a, enr, max);\n  while (text.length > 4000 && max > 0) { max = Math.floor(max / 2); text = build(a, enr, max); }\n  res.push({ json: { chatId, topicId: Number.isNaN(topic) ? undefined : topic, text: text.slice(0, 4096) } });\n});\nif (!res.length) delete sd.lock;\nreturn res;\n"
+      },
+      "id": "2a0b7774-0b4f-4d11-aec2-ca668526e7c8",
+      "name": "Build Telegram Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "0339099d-53c6-40c3-82d4-78a9c4e70dd6",
+      "name": "Loop Over Messages",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1580,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "message_thread_id": "={{ $json.topicId }}",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "6d8c62d0-c9c8-43c6-bf37-695018068fd9",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1820,
+        400
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram Bot SOC"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ $('Config').first().json.sendIntervalSeconds }}",
+        "unit": "seconds"
+      },
+      "id": "b278b9c5-f0b8-4d38-823c-8b897b6a0cb8",
+      "name": "Rate Limit Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2040,
+        400
+      ],
+      "webhookId": "e29f42b7-9c59-44a4-96c6-32e44485b019"
+    },
+    {
+      "parameters": {
+        "jsCode": "const sd = $getWorkflowStaticData('global');\ndelete sd.lock;\nreturn [{ json: { released: true, checkpoint: sd.checkpoint || null } }];\n"
+      },
+      "id": "bf09660c-7d4b-43da-a2a2-785af9a888e6",
+      "name": "Release Lock",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        180
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "60492f84-9b10-417a-be6d-40d9d3d0cdb8",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        260,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const sd = $getWorkflowStaticData('global');\ndelete sd.lock; // lepas lock agar polling berikutnya tetap jalan\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst e = $json.execution || {}, w = $json.workflow || {};\nconst text = [\n  '❌ <b>Workflow ERROR</b>',\n  `<b>Workflow:</b> ${esc(w.name)}`,\n  `<b>Node:</b> ${esc(e.lastNodeExecuted)}`,\n  `<b>Pesan:</b> ${esc(String(e.error?.message || '').slice(0, 800))}`,\n  e.url ? `<b>Eksekusi:</b> ${esc(e.url)}` : null\n].filter(Boolean).join('\\n');\nconst t = Number($env['TOPIC_ID_SUSPICIOUS_PROCESS'] || $env.TELEGRAM_TOPIC_ID);\nreturn [{ json: { chatId: $env.TELEGRAM_CHAT_ID, topicId: Number.isNaN(t) ? undefined : t, text } }];\n"
+      },
+      "id": "a90639e0-4c15-4c2e-a088-629f736f7d61",
+      "name": "Format Error + Release Lock",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "message_thread_id": "={{ $json.topicId }}",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "a427adc4-d6f5-4dd4-9eb9-188a9d4d1ad0",
+      "name": "Send Error to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        700,
+        700
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram Bot SOC"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Poll": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Build Query + Lock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Query + Lock": {
+      "main": [
+        [
+          {
+            "node": "Query Wazuh Indexer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Wazuh Indexer": {
+      "main": [
+        [
+          {
+            "node": "Process Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Alerts": {
+      "main": [
+        [
+          {
+            "node": "Build Telegram Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Telegram Message": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Messages": {
+      "main": [
+        [
+          {
+            "node": "Release Lock",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Telegram": {
+      "main": [
+        [
+          {
+            "node": "Rate Limit Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rate Limit Wait": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error + Release Lock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error + Release Lock": {
+      "main": [
+        [
+          {
+            "node": "Send Error to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "executionTimeout": 900
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}
